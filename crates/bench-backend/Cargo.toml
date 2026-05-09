@@ -1,0 +1,22 @@
+[package]
+name = "tutti-proxy-bench-backend"
+description = "Minimal hello-world HTTP backend used as a benchmarking fixture for Tutti-Proxy."
+version = "0.1.0"
+authors = ["João Magalhães <joamag@gmail.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/joamag/tutti-proxy"
+keywords = ["http", "benchmark", "hello-world"]
+readme = "../../README.md"
+edition = "2021"
+rust-version = "1.83"
+
+[[bin]]
+name = "bench-backend"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["server", "server-auto", "tokio"] }
+http-body-util = "0.1"
+bytes = "1"

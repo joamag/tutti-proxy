@@ -1,0 +1,112 @@
+# Tutti-Proxy Server Configuration
+#
+# Copy this file to config.toml and adjust to your needs.
+# The config path can be overridden via the TUTTI_PROXY_CONFIG environment variable.
+
+# -- Server ---------------------------------------------------------
+
+[proxy]
+host = "127.0.0.1"             # Address to bind
+port = 8443                    # TLS port to listen on
+workers = 8                    # Number of Tokio worker threads
+trust_origin = false           # Whether to trust upstream X-Forwarded-* headers
+proxy_protocol = false         # Whether to expect a PROXY protocol v1 header on accept
+
+# -- TLS ------------------------------------------------------------
+
+[proxy.tls]
+cert = "certs/server.cert.pem"
+key = "certs/server.key.pem"
+
+# -- Routing --------------------------------------------------------
+#
+# Routes incoming HTTPS requests to upstream backends based on the
+# Host header. Resolution proceeds in this order:
+#
+#   1. Alias        Rewrite the host name before lookup.
+#   2. Redirect     Answer with a 301 to the target host.
+#   3. Hosts        Match by host name and pick a pooled backend.
+#   4. Regex        Match the full request URL via the rules below.
+#   5. Default      Fall through to the named default host entry.
+#
+# Available strategies:
+#   round_robin   Pick backends sequentially across the pool.
+#   smart         Pick the backend with the lowest in-flight count,
+#                 breaking ties in favor of the longest-idle one.
+
+[proxy.routing]
+default = "default"
+strategy = "round_robin"
+
+# Hosts to which the response should carry the
+# Strict-Transport-Security header.
+hsts = []
+
+# -- Hosts ----------------------------------------------------------
+#
+# Each entry maps a host name to either a single backend URL or a
+# list of backend URLs to be balanced according to the strategy.
+# HTTPS upstream URLs are supported and negotiate HTTP/2 via ALPN.
+
+[proxy.routing.hosts]
+default = "http://127.0.0.1:9000"
+
+# Multi-backend pool (uncomment to enable)
+# "api.example.com" = [
+#     "http://10.0.0.1:8080",
+#     "http://10.0.0.2:8080"
+# ]
+
+# HTTPS upstream with HTTP/2 over ALPN (uncomment to enable)
+# "secure.example.com" = "https://10.0.0.3:8443"
+
+# -- Aliases --------------------------------------------------------
+#
+# Each entry rewrites an incoming host name to a target entry in
+# `proxy.routing.hosts`. Aliases are resolved before host lookup.
+
+# [proxy.routing.alias]
+# "www.example.com" = "example.com"
+
+# -- Redirects ------------------------------------------------------
+#
+# Each entry answers requests for the source host with a 301 to the
+# target host, preserving the original path and query string.
+
+# [proxy.routing.redirect]
+# "old.example.com" = "new.example.com"
+
+# -- Regex Rules ----------------------------------------------------
+#
+# Each rule matches the full request URL (formatted as
+# `https://host/path?query`) and forwards to a target template.
+# Capture groups from the pattern can be substituted into the target
+# via `{0}` (full match), `{1}`, `{2}`, ... placeholders.
+
+# [[proxy.routing.regex]]
+# pattern = "^https?://api\\..+/v1/(.+)$"
+# target = "http://api-v1-backend:3000/{1}"
+
+# -- Authentication -------------------------------------------------
+#
+# Each entry locks a host behind HTTP Basic credentials. Requests
+# missing or carrying invalid credentials are answered with `401`
+# and a `WWW-Authenticate: Basic realm="<host>"` challenge.
+
+# [proxy.routing.auth]
+# "admin.example.com" = { user = "alice", pass = "s3cret" }
+
+# -- Error URL Fallback ---------------------------------------------
+#
+# Each entry maps a host name to a fallback URL that is fetched and
+# streamed back to the client when the upstream call fails. The
+# `default` entry applies to any host without a more specific match.
+
+# [proxy.routing.error_url]
+# "default" = "http://127.0.0.1:9000/oops"
+
+# -- Hot Reload -----------------------------------------------------
+#
+# Sending `SIGHUP` to the running process reloads this file and
+# atomically swaps the routing snapshot for new requests, leaving
+# in-flight requests untouched.

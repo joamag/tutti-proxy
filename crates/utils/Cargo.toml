@@ -1,0 +1,34 @@
+[package]
+name = "tutti-proxy-utils"
+description = "Utilities for Tutti-Proxy."
+version = "0.1.0"
+authors = ["João Magalhães <joamag@gmail.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/joamag/tutti-proxy"
+keywords = ["http", "https", "proxy", "reverse-proxy", "server"]
+readme = "../../README.md"
+edition = "2021"
+rust-version = "1.83"
+
+[features]
+default = []
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = "0.26"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pemfile = "2"
+hyper = { version = "1", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["server", "server-auto", "client", "client-legacy", "tokio", "http1", "http2"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "http2", "webpki-tokio", "tls12"] }
+http-body-util = "0.1"
+bytes = "1"
+regex = "1"
+arc-swap = "1"
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3.8"
+rcgen = "0.13"

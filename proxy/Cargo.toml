@@ -1,0 +1,23 @@
+[package]
+name = "tutti-proxy"
+description = "Simple (yet efficient) HTTP/2 reverse proxy server."
+version = "0.1.0"
+authors = ["João Magalhães <joamag@gmail.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/joamag/tutti-proxy"
+keywords = ["http", "https", "proxy", "reverse-proxy", "server"]
+readme = "../README.md"
+edition = "2021"
+rust-version = "1.83"
+
+[features]
+default = []
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = "0.26"
+arc-swap = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "chrono"] }
+tutti-proxy-utils = { path = "../crates/utils", version = "0.1.0" }
