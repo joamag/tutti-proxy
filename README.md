@@ -155,7 +155,7 @@ wrk -t4 -c100 -d30s -R50000 --latency https://127.0.0.1:8443/
 
 The workspace is laid out as follows:
 
-```
+```text
 tutti-proxy/
 ├── Cargo.toml                  # Workspace manifest
 ├── config.example.toml         # Annotated configuration example
@@ -175,6 +175,41 @@ tutti-proxy/
 
 The `tutti-proxy-utils` library is the home of all reusable logic: configuration types, the rustls-backed TLS loader, the host router, the request forwarding pipeline, and the PROXY protocol parsers. The binary crate keeps `main.rs` focused on bootstrap and the SIGHUP-driven reload loop.
 
+## Docker
+
+Two `Dockerfile`s are shipped: a Debian-based default and a smaller Alpine-based `Dockerfile.minimal`. Both produce a non-root binary listening on port `8443` and read configuration from a `config.toml` mounted at runtime.
+
+Build the default image:
+
+```bash
+docker build -t tutti-proxy .
+```
+
+Build the minimal image:
+
+```bash
+docker build -f Dockerfile.minimal -t tutti-proxy:minimal .
+```
+
+Run the image, mounting a host directory with `config.toml` and the TLS certificate pair:
+
+```bash
+docker run --rm -p 8443:8443 \
+    -v "$(pwd)/config.toml:/usr/local/bin/config.toml" \
+    -v "$(pwd)/certs:/usr/local/bin/certs" \
+    -e TUTTI_PROXY_CONFIG=/usr/local/bin/config.toml \
+    tutti-proxy
+```
+
+The published images are available on Docker Hub at [`joamag/tutti-proxy`](https://hub.docker.com/r/joamag/tutti-proxy) under the `latest` (Debian) and `minimal` (Alpine) tags, plus per-platform variants such as `latest-amd64` and `minimal-amd64`.
+
 ## License
 
 Tutti-Proxy is currently licensed under the [Apache License, Version 2.0](http://www.apache.org/licenses/).
+
+## Build Automation
+
+[![Build Status](https://github.com/joamag/tutti-proxy/workflows/Main%20Workflow/badge.svg)](https://github.com/joamag/tutti-proxy/actions)
+[![crates Status](https://img.shields.io/crates/v/tutti-proxy)](https://crates.io/crates/tutti-proxy)
+[![crates Status](https://img.shields.io/crates/v/tutti-proxy-utils)](https://crates.io/crates/tutti-proxy-utils)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://www.apache.org/licenses/)
