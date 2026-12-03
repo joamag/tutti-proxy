@@ -121,10 +121,14 @@ impl CertificateReloader {
     /// them the ones served to every new handshake, keeping the ones in
     /// use if they cannot be read or do not match each other.
     pub fn reload(&self) -> Result<(), Box<dyn Error>> {
-        let stamps = file_stamps(&self.cert_path, &self.key_path)?;
+        // Hold the lock for the whole reload, so that concurrent reloads
+        // (on SIGHUP and from the watcher) cannot store the key of one
+        // load with the stamps of another
+        let mut stamps = self.stamps.lock().unwrap();
+        let new_stamps = file_stamps(&self.cert_path, &self.key_path)?;
         let certified_key = load_certified_key(&self.cert_path, &self.key_path)?;
         self.certified_key.store(Arc::new(certified_key));
-        *self.stamps.lock().unwrap() = stamps;
+        *stamps = new_stamps;
         Ok(())
     }
 
@@ -474,6 +478,48 @@ mod tests {
         std::fs::copy(&other_cert_path, &cert_path).unwrap();
         assert!(reloader.reload().is_err());
         assert_eq!(reloader.certified_key().cert, before);
+    }
+
+    #[test]
+    fn test_certificate_reloader_reload_missing() {
+        // Fail with the lock held, then check that a later reload succeeds
+        install_crypto_provider();
+        let temp_dir = TempDir::new().unwrap();
+        let (cert_path, key_path) = generate_test_certs(temp_dir.path());
+        let reloader = new_reloader(&cert_path, &key_path);
+        let before = reloader.certified_key().cert.clone();
+
+        std::fs::remove_file(&cert_path).unwrap();
+        assert!(reloader.reload().is_err());
+        assert_eq!(reloader.certified_key().cert, before);
+
+        generate_test_certs(temp_dir.path());
+        reloader.reload().unwrap();
+        assert_eq!(reloader.certified_key().cert, read_cert_chain(&cert_path));
+    }
+
+    #[test]
+    fn test_certificate_reloader_reload_concurrent() {
+        // Renew the files while another reload holds the lock, so that
+        // this reload must read them only once that one is done
+        install_crypto_provider();
+        let temp_dir = TempDir::new().unwrap();
+        let (cert_path, key_path) = generate_test_certs(temp_dir.path());
+        let reloader = Arc::new(new_reloader(&cert_path, &key_path));
+
+        let stamps = reloader.stamps.lock().unwrap();
+        let thread = std::thread::spawn({
+            let reloader = reloader.clone();
+            move || reloader.reload().is_ok()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!thread.is_finished());
+        generate_test_certs(temp_dir.path());
+        drop(stamps);
+
+        assert!(thread.join().unwrap());
+        assert_eq!(reloader.certified_key().cert, read_cert_chain(&cert_path));
+        assert!(!reloader.reload_if_changed().unwrap());
     }
 
     #[test]
