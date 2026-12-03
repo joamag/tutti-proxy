@@ -1,4 +1,4 @@
-use std::{error::Error, path::PathBuf, str::FromStr, sync::Arc};
+use std::{error::Error, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
 use arc_swap::ArcSwap;
 use tokio::{net::TcpListener, signal::unix::SignalKind};
@@ -6,16 +6,21 @@ use tokio_rustls::TlsAcceptor;
 use tracing::{error, info, warn};
 use tutti_proxy_utils::{
     get_crate_root, handle_connection, install_crypto_provider, load_config,
-    load_tls_server_config, HostRouter, ProxyService,
+    load_reloadable_tls_server_config, CertificateReloader, HostRouter, ProxyService,
 };
+
+/// Interval at which the TLS certificate and key files are checked for
+/// changes, so that a renewed certificate is served without a restart.
+const CERT_WATCH_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Main function for the Tutti-Proxy reverse proxy server.
 ///
 /// It will listen for incoming connections on the configured TLS port
 /// and forward each HTTP request to the appropriate upstream backend
-/// using [`ProxyService`]. A `SIGHUP` handler reloads the routing
-/// configuration and swaps the live router snapshot without dropping
-/// in-flight requests or rebinding the listener.
+/// using [`ProxyService`]. A `SIGHUP` handler reloads the TLS certificate
+/// and the routing configuration, swapping the live router snapshot
+/// without dropping in-flight requests or rebinding the listener, and
+/// the TLS certificate is also reloaded whenever its files change.
 #[tokio::main(flavor = "multi_thread", worker_threads = 8)]
 async fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
@@ -54,9 +59,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let cert_path = crate_root.join(&proxy.tls.cert);
     let key_path = crate_root.join(&proxy.tls.key);
 
-    let tls_config = Arc::new(
-        load_tls_server_config(cert_path.to_str().unwrap(), key_path.to_str().unwrap()).map_err(
-            |error| {
+    let (tls_config, cert_reloader) =
+        load_reloadable_tls_server_config(cert_path.to_str().unwrap(), key_path.to_str().unwrap())
+            .map_err(|error| {
                 error!(
                     cert = %cert_path.display(),
                     key = %key_path.display(),
@@ -64,9 +69,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     "Failed to load TLS configuration"
                 );
                 error
-            },
-        )?,
-    );
+            })?;
+    let tls_config = Arc::new(tls_config);
 
     let host = std::env::var("HOST").unwrap_or_else(|_| proxy.host.clone());
     let port: u16 = std::env::var("PORT")
@@ -100,7 +104,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     );
 
     // Spawn the SIGHUP-driven configuration reloader
-    spawn_reload_handler(config_path.clone(), router.clone());
+    spawn_reload_handler(config_path.clone(), router.clone(), cert_reloader.clone());
+
+    // Spawn the watcher that reloads the TLS certificate when its files
+    // change, picking up renewals without a restart
+    tokio::spawn(cert_reloader.watch(CERT_WATCH_INTERVAL));
 
     loop {
         let (stream, addr) = listener.accept().await.map_err(|error| {
@@ -129,9 +137,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// Spawns a background task that listens for `SIGHUP` and reloads the
-/// routing configuration in place, replacing the live router snapshot
-/// referenced by every active [`ProxyService`] handler.
-fn spawn_reload_handler(config_path: PathBuf, router: Arc<ArcSwap<HostRouter>>) {
+/// TLS certificate and the routing configuration in place, replacing
+/// the live router snapshot referenced by every active [`ProxyService`]
+/// handler.
+fn spawn_reload_handler(
+    config_path: PathBuf,
+    router: Arc<ArcSwap<HostRouter>>,
+    cert_reloader: Arc<CertificateReloader>,
+) {
     tokio::spawn(async move {
         let mut signal = match tokio::signal::unix::signal(SignalKind::hangup()) {
             Ok(stream) => stream,
@@ -141,6 +154,16 @@ fn spawn_reload_handler(config_path: PathBuf, router: Arc<ArcSwap<HostRouter>>) 
             }
         };
         while signal.recv().await.is_some() {
+            // Reload the TLS certificate first, independently of the
+            // routing configuration, so that a broken config does not
+            // keep a renewed certificate from being served
+            match cert_reloader.reload() {
+                Ok(()) => info!("TLS certificate reloaded"),
+                Err(error) => {
+                    error!(error = %error, "Failed to reload TLS certificate; keeping the previous one")
+                }
+            }
+
             info!(path = %config_path.display(), "Reloading configuration");
             let config = match load_config(&config_path) {
                 Ok(value) => value,

@@ -20,6 +20,7 @@ Built on top of the powerful [Rust Programming Language](https://www.rust-lang.o
 - Per-host fallback URL fetched and streamed back to the client when the upstream call fails
 - [PROXY protocol](https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt) v1 and v2 ingress for recovering the real client address behind upstream load balancers
 - Hot configuration reload via `SIGHUP`, atomically swapping the routing snapshot without dropping in-flight requests
+- TLS certificate reload when its files change (checked every minute) or on `SIGHUP`, so that a renewed certificate is served without a restart
 - Structured logging via [`tracing`](https://github.com/tokio-rs/tracing) with `RUST_LOG`-driven filters
 
 ## Reverse Proxy Server
@@ -126,6 +127,8 @@ Sending `SIGHUP` to the running process reloads `config.toml` and atomically pub
 ```bash
 kill -HUP $(pgrep tutti-proxy)
 ```
+
+The TLS certificate and key are reloaded on `SIGHUP` too, and every minute the proxy checks whether their files were modified or replaced (a renewal that points a symbolic link to new files, as Let's Encrypt does, counts as a change), reloading them when they were. New handshakes use the new certificate, while established connections are not disturbed. If the new files cannot be read, or the key does not match the certificate, the previous certificate keeps being served and the error is logged.
 
 ## Bench Backend
 
